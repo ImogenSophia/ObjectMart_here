@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Object Mart Kiosk v9.4 - Stable</title>
+    <!-- Supabase JS v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --bg: #000000;
+            --text: #ffffff;
+            --border: 2px solid #ffffff;
+            --paper: #ffffff;
+            --paper-text: #000000;
+            --accent: #ffffff;
+            --printer-slot: #1a1a1a;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            text-transform: uppercase;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            min-height: 100dvh;
+            flex: 1;
+        }
+
+        @media (min-width: 860px) {
+            .layout { grid-template-columns: 1fr 420px; }
+        }
+
+        .inventory-section {
+            padding: 1.5rem;
+            border-right: var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        .header {
+            border-bottom: var(--border);
+            padding-bottom: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .status-line {
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+            margin-bottom: 0.5rem;
+            opacity: 0.85;
+        }
+
+        .shift-bar {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .shift-btn {
+            background: transparent;
+            color: #fff;
+            border: 1px solid #fff;
+            padding: 0.25rem 0.6rem;
+            font-family: inherit;
+            font-size: 0.7rem;
+            cursor: pointer;
+        }
+
+        .shift-btn.active {
+            background: #fff;
+            color: #000;
+            font-weight: bold;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+            gap: 1rem;
+        }
+
+        .item-card {
+            border: var(--border);
+            padding: 1rem 0.5rem;
+            text-align: center;
+            cursor: pointer;
+            background: #000;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            user-select: none;
+            transition: transform 0.08s, background 0.08s;
+        }
+
+        .item-card:hover { background: #1a1a1a; }
+        .item-card:active { transform: scale(0.96); background: #ffffff; color: #000000; }
+        .item-card:active svg path { fill: #000000; }
+
+        .icon-container {
+            width: 56px;
+            height: 56px;
+            margin-bottom: 0.75rem;
+        }
+
+        .pixel-art {
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        .sidebar {
+            background: #0a0a0a;
+            display: flex;
+            flex-direction: column;
+            padding: 1.5rem;
+            position: relative;
+            border-top: var(--border);
+        }
+
+        @media (min-width: 860px) {
+            .sidebar { border-top: none; }
+        }
+
+        .printer-slot {
+            height: 16px;
+            background: var(--printer-slot);
+            width: 100%;
+            max-width: 340px;
+            margin: 0 auto;
+            border-radius: 4px 4px 0 0;
+            border: 1px solid #333;
+            box-shadow: inset 0 2px 8px #000;
+        }
+
+        .receipt-container {
+            width: 100%;
+            max-width: 340px;
+            margin: 0 auto;
+            position: relative;
+            overflow: hidden;
+            min-height: 420px;
+            background: #050505;
+            border-left: 1px solid #222;
+            border-right: 1px solid #222;
+        }
+
+        .receipt-paper {
+            background: var(--paper);
+            color: var(--paper-text);
+            width: 100%;
+            padding: 1.25rem;
+            min-height: 380px;
+            position: relative;
+            transition: transform 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.7);
+        }
+
+        .receipt-paper::after {
+            content: "";
+            position: absolute;
+            bottom: -8px;
+            left: 0;
+            width: 100%;
+            height: 8px;
+            background: linear-gradient(135deg, var(--paper) 4px, transparent 0) 0 4px,
+                        linear-gradient(45deg, var(--paper) 4px, transparent 0) 0 4px;
+            background-size: 8px 8px;
+        }
+
+        .printing-shake { animation: shake 0.12s infinite; }
+
+        @keyframes shake {
+            0% { transform: translate(-1px, 1px); }
+            50% { transform: translate(1px, -1px); }
+            100% { transform: translate(-1px, -1px); }
+        }
+
+        .paper-retracted { transform: translateY(-110%); }
+
+        .receipt-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+            font-size: 0.8rem;
+        }
+
+        .receipt-table th {
+            text-align: left;
+            border-bottom: 1px dashed #000;
+            padding-bottom: 0.35rem;
+        }
+
+        .receipt-table td {
+            padding: 0.35rem 0;
+        }
+
+        .total-area {
+            border-top: 2px solid #000;
+            margin-top: 1rem;
+            padding-top: 0.75rem;
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            font-size: 0.95rem;
+        }
+
+        .btn-group {
+            max-width: 340px;
+            width: 100%;
+            margin: 1.5rem auto 0;
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .btn {
+            font-family: inherit;
+            font-weight: 900;
+            cursor: pointer;
+            letter-spacing: 1px;
+            padding: 1rem;
+            border: none;
+            text-transform: uppercase;
+        }
+
+        .btn-print {
+            background: #fff;
+            color: #000;
+            flex: 2;
+        }
+
+        .btn-clear {
+            background: transparent;
+            color: #ff5555;
+            border: 1px solid #ff5555;
+            flex: 1;
+        }
+
+        .btn:disabled { opacity: 0.25; cursor: not-allowed; }
+
+        @media print {
+            body { background: #fff; color: #000; overflow: visible; }
+            .inventory-section, .btn-group, .printer-slot, .shift-bar { display: none !important; }
+            .sidebar { background: #fff; padding: 0; border: none; }
+            .receipt-container { min-height: auto; overflow: visible; border: none; }
+            .receipt-paper { position: static; box-shadow: none; padding: 0; }
+            .receipt-paper::after { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="layout">
+    <section class="inventory-section">
+        <div class="header">
+            <div class="status-line" id="clock">STATUS: CONNECTING...</div>
+            <h1 style="margin:0; font-size:1.6rem;">OBJECT MART</h1>
+            <div class="shift-bar">
+                <button class="shift-btn" onclick="setShiftMode('auto')" id="btn-auto">AUTO SHIFT</button>
+                <button class="shift-btn" onclick="setShiftMode('morning')" id="btn-morning">MORNING</button>
+                <button class="shift-btn" onclick="setShiftMode('afternoon')" id="btn-afternoon">AFTERNOON</button>
+                <button class="shift-btn" onclick="setShiftMode('evening')" id="btn-evening">EVENING</button>
+                <button class="shift-btn" onclick="setShiftMode('all')" id="btn-all">ALL ITEMS</button>
+            </div>
+        </div>
+        <div class="grid" id="grid"></div>
+    </section>
+
+    <aside class="sidebar">
+        <div class="printer-slot"></div>
+        <div class="receipt-container" id="receipt-area">
+            <div class="receipt-paper" id="paper">
+                <div style="text-align:center; border-bottom: 1px dashed #000; padding-bottom: 0.75rem;">
+                    <strong style="font-size:1.1rem;">OBJECT MART</strong><br>
+                    <small>TERMINAL #0042-ALPHA</small><br>
+                    <small id="receipt-ts"></small>
+                </div>
+                <div id="receipt-list">
+                    <p style="text-align:center; opacity:0.4; margin-top:4rem;">CLICK AN ITEM TO SCAN</p>
+                </div>
+                <div id="receipt-total" style="display:none">
+                    <div class="total-area">
+                        <span>TOTAL DUE</span>
+                        <span id="sum-display">$0.00</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-clear" id="clear-trigger" disabled onclick="clearCart()">CLEAR</button>
+            <button class="btn btn-print" id="print-trigger" disabled onclick="handlePrint()">PRINT</button>
+        </div>
+    </aside>
+</div>
+
+<script>
+    const DB_URL = 'https://tcmpocajmelmuuasflek.supabase.co';
+    const DB_KEY = 'sb_publishable_HKqESZ8oAqXhyMKR4P8xMw_GhXdBl5S';
+    let db = null;
+
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+        try {
+            db = window.supabase.createClient(DB_URL, DB_KEY);
+        } catch (err) {
+            console.warn('Supabase client failed initialization:', err);
+        }
+    }
+
+    const ICONS = {
+        kettle: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M5 2h6v1H5zm6 1h1v3h-1zm-7 0h1v3H4zm-1 3h10v1H3zm-1 1h1v7H2zm12 0h1v4h-1zm-2 7H4v1h8zm1-3h2v1h-2zM0 8h2v1H0z"/></svg>`,
+        toaster: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M2 4h12v1H2zm0 1h1v9H2zm11 0h1v9h-1zM3 5h10v1H3zm0 8h10v1H3zm1-7h1v1H4zm2 0h1v1H6zm2 0h1v1H8zm2 0h1v1h-1z"/></svg>`,
+        laptop: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M2 2h12v1H2zm0 1h1v9H2zm11 0h1v9h-1zM3 11h10v1H3zm-2 1h14v2H1z"/></svg>`,
+        printer: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M4 1h8v3H4zm-1 3h10v7H3zm1 8h8v3H4z"/></svg>`,
+        tv: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M1 2h14v10H1zm6 10h2v2H7zm-3 2h8v1H4z"/></svg>`,
+        lock: `<svg viewBox="0 0 16 16" class="pixel-art"><path fill="#ffffff" d="M5 5h6V2H5zm0 0H4v6h8V5h-1zm1 6h4v3H6z"/></svg>`
+    };
+
+    const MASTER_INVENTORY = [
+        { id: 'kettle', label: 'Kettle', price: 29.99, icon: ICONS.kettle, shifts: ['morning'] },
+        { id: 'toaster', label: 'Toaster', price: 19.50, icon: ICONS.toaster, shifts: ['morning'] },
+        { id: 'laptop', label: 'Laptop', price: 899.00, icon: ICONS.laptop, shifts: ['afternoon'] },
+        { id: 'printer', label: 'Printer', price: 149.00, icon: ICONS.printer, shifts: ['afternoon'] },
+        { id: 'tv', label: 'Flat Screen', price: 450.00, icon: ICONS.tv, shifts: ['evening'] },
+        { id: 'lock', label: 'Security Bolt', price: 45.00, icon: ICONS.lock, shifts: ['evening'] }
+    ];
+
+    let cart = {};
+    let shiftMode = 'auto';
+    let activeShift = 'morning';
+
+    function calculateCurrentShift() {
+        const hrs = new Date().getHours();
+        if (hrs >= 7 && hrs < 12) return 'morning';
+        if (hrs >= 12 && hrs < 17) return 'afternoon';
+        return 'evening';
+    }
+
+    function setShiftMode(mode) {
+        shiftMode = mode;
+        document.querySelectorAll('.shift-btn').forEach(b => b.classList.remove('active'));
+        const btn = document.getElementById(`btn-${mode}`);
+        if (btn) btn.classList.add('active');
+        refreshCatalog();
+    }
+
+    function refreshCatalog() {
+        const targetShift = (shiftMode === 'auto') ? calculateCurrentShift() : shiftMode;
+        activeShift = targetShift;
+        renderGrid(targetShift);
+    }
+
+    function renderGrid(filter) {
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        const items = (filter === 'all')
+            ? MASTER_INVENTORY
+            : MASTER_INVENTORY.filter(i => i.shifts.includes(filter));
+
+        items.forEach(item => {
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            card.innerHTML = `
+                <div class="icon-container">${item.icon}</div>
+                <div style="font-weight:bold; font-size:0.85rem;">${item.label}</div>
+                <div style="font-size:0.8rem; opacity:0.75; margin-top:0.25rem;">$${item.price.toFixed(2)}</div>
+            `;
+            card.onclick = () => addToCart(item);
+            grid.appendChild(card);
+        });
+    }
+
+    function updateClock() {
+        const now = new Date();
+        const autoShift = calculateCurrentShift();
+        if (shiftMode === 'auto' && autoShift !== activeShift) {
+            refreshCatalog();
+        }
+
+        const dbStatus = db ? 'SUPABASE SYNC ON' : 'OFFLINE';
+        document.getElementById('clock').innerText = `SYS: ${dbStatus} | SHIFT: ${activeShift.toUpperCase()} | ${now.toLocaleTimeString()}`;
+        document.getElementById('receipt-ts').innerText = now.toLocaleString();
+    }
+
+    function addToCart(item) {
+        if (cart[item.id]) cart[item.id].count++;
+        else cart[item.id] = { ...item, count: 1 };
+        updateReceipt();
+    }
+
+    function clearCart() {
+        cart = {};
+        updateReceipt();
+    }
+
+    function updateReceipt() {
+        const list = document.getElementById('receipt-list');
+        const totalSection = document.getElementById('receipt-total');
+        const printBtn = document.getElementById('print-trigger');
+        const clearBtn = document.getElementById('clear-trigger');
+        const entries = Object.values(cart);
+
+        if (entries.length === 0) {
+            list.innerHTML = '<p style="text-align:center; opacity:0.4; margin-top:4rem;">CLICK AN ITEM TO SCAN</p>';
+            totalSection.style.display = 'none';
+            printBtn.disabled = true;
+            clearBtn.disabled = true;
+            return;
+        }
+
+        let html = '<table class="receipt-table"><tr><th>OBJ</th><th>QTY</th><th style="text-align:right">AMT</th></tr>';
+        let total = 0;
+        entries.forEach(e => {
+            const sub = e.price * e.count;
+            total += sub;
+            html += `<tr><td>${e.label}</td><td>x${e.count}</td><td style="text-align:right">$${sub.toFixed(2)}</td></tr>`;
+        });
+        list.innerHTML = html + '</table>';
+        document.getElementById('sum-display').innerText = `$${total.toFixed(2)}`;
+        totalSection.style.display = 'block';
+        printBtn.disabled = false;
+        clearBtn.disabled = false;
+    }
+
+    async function handlePrint() {
+        const paper = document.getElementById('paper');
+        const area = document.getElementById('receipt-area');
+        const printBtn = document.getElementById('print-trigger');
+        const clearBtn = document.getElementById('clear-trigger');
+
+        printBtn.disabled = true;
+        clearBtn.disabled = true;
+
+        const total = Object.values(cart).reduce((sum, item) => sum + (item.price * item.count), 0);
+        const txData = {
+            store_id: 'OM-0042',
+            total_amount: total,
+            items: Object.values(cart).map(i => ({ label: i.label, qty: i.count, price: i.price })),
+            timestamp: new Date().toISOString()
+        };
+
+        // Fire-and-forget Supabase sync (with error logging in browser dev console)
+        if (db) {
+            db.from('transactions').insert([txData]).then(({ data, error }) => {
+                if (error) {
+                    console.error('Supabase write error:', error.message);
+                } else {
+                    console.log('Recorded in Supabase:', txData);
+                }
+            });
+        }
+
+        paper.classList.add('paper-retracted');
+        setTimeout(() => {
+            area.classList.add('printing-shake');
+            paper.classList.remove('paper-retracted');
+            setTimeout(() => {
+                area.classList.remove('printing-shake');
+                window.print();
+                setTimeout(() => {
+                    clearCart();
+                }, 400);
+            }, 1200);
+        }, 300);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        setShiftMode('auto');
+        updateClock();
+        setInterval(updateClock, 1000);
+    });
+</script>
+</body>
+</html>
